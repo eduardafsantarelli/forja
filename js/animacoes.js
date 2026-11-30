@@ -65,10 +65,22 @@
     requestAnimationFrame(step)
   }
 
+  function videoLink(name) {
+    const query = encodeURIComponent(name + ' execução correta')
+    return '<a class="button secondary small exercise-video-link" href="https://www.youtube.com/results?search_query=' + query + '" target="_blank" rel="noopener">▶ Ver vídeos da execução no YouTube</a>'
+  }
+
   function decorateDetail() {
     const content = document.querySelector('[data-muscle-detail-content]')
     const title = content?.querySelector('#muscle-detail-title')
-    if (!title || content.querySelector('.exercise-animation')) return
+    if (!title) return
+    if (!content.querySelector('.exercise-video-link')) {
+      const box = document.createElement('p')
+      box.className = 'exercise-video'
+      box.innerHTML = videoLink(title.textContent.trim())
+      content.appendChild(box)
+    }
+    if (content.querySelector('.exercise-animation')) return
     const key = patternFor(title.textContent)
     if (!key) return
     const figure = document.createElement('figure')
@@ -82,5 +94,14 @@
   document.addEventListener('click', (event) => {
     if (event.target.closest('[data-muscle-exercise]')) requestAnimationFrame(decorateDetail)
   })
-  window.ForjaAnimacoes = Object.freeze({ patternFor, patterns: Object.keys(PATTERNS) })
+  // Também observa o conteúdo do guia, para funcionar mesmo quando ele é aberto por toque ou teclado.
+  function watchDetail() {
+    const content = document.querySelector('[data-muscle-detail-content]')
+    if (!content || content.dataset.animacaoObservada) return
+    content.dataset.animacaoObservada = 'sim'
+    new MutationObserver(decorateDetail).observe(content, { childList: true })
+  }
+  if (window.ForjaHooks) ForjaHooks.afterRender(watchDetail)
+
+  window.ForjaAnimacoes = Object.freeze({ patternFor, patterns: Object.keys(PATTERNS), videoLink })
 })()
