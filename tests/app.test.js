@@ -85,3 +85,31 @@ test('gráfico com escala ajustada não começa em zero', () => {
   assert.ok(labels.length >= 2)
   assert.ok(Math.min(...labels) > 50)
 })
+
+test('exercício da biblioteca fica preso ao músculo certo, mesmo salvo antes com grupo errado', () => {
+  const app = newApp()
+  app.run('state = fresh()')
+  app.run('state.exercises = [{ id: "1", name: "Elevação lateral", group: "Glúteos", type: "strength" }, { id: "2", name: "Meu exercício", group: "Glúteos", type: "strength" }]')
+  assert.equal(app.corrigirExerciciosDaBiblioteca(app.run('state')), true)
+  assert.equal(app.run('state.exercises[0].group'), 'Ombros')
+  assert.equal(app.run('state.exercises[1].group'), 'Glúteos')
+})
+
+test('alimentos marcados como "gosto" aparecem pelo menos 3 vezes na semana', () => {
+  const app = newApp()
+  const plan = makePlan(app, { gosta: ['frango', 'abacate', 'pao integral'] })
+  const names = plainNames(plan)
+  assert.ok(names.filter((nome) => nome === 'Frango grelhado').length >= 3, 'frango')
+  assert.ok(names.filter((nome) => nome === 'Abacate').length >= 3, 'abacate')
+  assert.ok(names.filter((nome) => nome === 'Pão integral').length >= 3, 'pão')
+  assert.deepEqual([...plan.problemas], [])
+})
+
+test('alimento de que gosta mas que não está na base gera aviso, sem quebrar o cardápio', () => {
+  const app = newApp()
+  const plan = makePlan(app, { gosta: ['açaí'], alergias: ['Abacate'], naoGosta: [] })
+  assert.ok(plan.observacoes.some((texto) => texto.includes('açaí')))
+  const plan2 = makePlan(app, { gosta: ['abacate'], alergias: ['Abacate'] })
+  assert.ok(plan2.observacoes.some((texto) => texto.includes('alergia')))
+  assert.ok(!plainNames(plan2).includes('Abacate'))
+})

@@ -2692,3 +2692,7 @@ html[data-theme="light"] .date-pill {
 }
 
 footer small a { color: var(--accent-ink); text-decoration: underline; }
+
+/* Link de vídeo no guia do exercício */
+.exercise-video { margin: 14px 0 0; }
+.exercise-video-link { display: inline-flex; }
