@@ -1343,6 +1343,11 @@
 
       if (isExerciseName) {
         const libraryExercise = EXERCISE_LIBRARY.find((exercise) => exercise.nome === selectedValue)
+        // Exercício da lista: músculo e tipo ficam travados no que ele realmente trabalha.
+        $('#f-exerciseGroup').disabled = Boolean(libraryExercise)
+        $('#f-type').disabled = Boolean(libraryExercise)
+        const hint = $('#exercise-group-hint')
+        if (hint) hint.hidden = !libraryExercise
         if (libraryExercise) {
           $('#f-exerciseGroup').value = libraryExercise.grupo
           $('#f-type').value = libraryExercise.grupo === 'cardio' ? 'cardio' : 'strength'

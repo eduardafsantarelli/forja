@@ -189,8 +189,8 @@ const getMealFoodSnapshot = (foodName) => {
   return { ...meta, portion, calories, protein, carbs, fat };
 };
 
-const fresh = () => ({ profile: { name: '', weight: 0, target: 0, calories: 2000, age: 0, height: 0, experience: 'iniciante', goal: 'hipertrofia', athlete: false, athletePhase: 'off-season', daysAvailable: 3, refeicoesPorDia: 4, gosta: [], naoGosta: [], alergias: [], intolerancias: [], restricoesAlimentares: [], observacoes: '', restrictions: '' }, exercises: [], workouts: [], executions: [], foods: [], meals: [], weights: [], generatedPlan: null, nutritionPlan: null, demo: false }); let state = fresh(); const rawState = ForjaStorage.readJSON(KEY); if (rawState && rawState.profile && ['exercises', 'workouts', 'executions', 'foods', 'meals', 'weights'].every(k => Array.isArray(rawState[k]))) { state = { ...fresh(), ...rawState, profile: { ...fresh().profile, ...(rawState.profile || {}) } } } let route = 'inicio';
-window.forjaSetUserScope = userId => { KEY = userId ? `${ForjaStorage.keys.appData}:${userId}` : ForjaStorage.keys.appData; const savedState = ForjaStorage.readJSON(KEY); state = fresh(); if (savedState && savedState.profile && ['exercises', 'workouts', 'executions', 'foods', 'meals', 'weights'].every(key => Array.isArray(savedState[key]))) state = { ...fresh(), ...savedState, profile: { ...fresh().profile, ...(savedState.profile || {}) } }; return state; };
+const fresh = () => ({ profile: { name: '', weight: 0, target: 0, calories: 2000, age: 0, height: 0, experience: 'iniciante', goal: 'hipertrofia', athlete: false, athletePhase: 'off-season', daysAvailable: 3, refeicoesPorDia: 4, gosta: [], naoGosta: [], alergias: [], intolerancias: [], restricoesAlimentares: [], observacoes: '', restrictions: '' }, exercises: [], workouts: [], executions: [], foods: [], meals: [], weights: [], generatedPlan: null, nutritionPlan: null, demo: false }); let state = fresh(); const rawState = ForjaStorage.readJSON(KEY); if (rawState && rawState.profile && ['exercises', 'workouts', 'executions', 'foods', 'meals', 'weights'].every(k => Array.isArray(rawState[k]))) { state = { ...fresh(), ...rawState, profile: { ...fresh().profile, ...(rawState.profile || {}) } } } if (corrigirExerciciosDaBiblioteca(state)) ForjaStorage.writeJSON(KEY, state); let route = 'inicio';
+window.forjaSetUserScope = userId => { KEY = userId ? `${ForjaStorage.keys.appData}:${userId}` : ForjaStorage.keys.appData; const savedState = ForjaStorage.readJSON(KEY); state = fresh(); if (savedState && savedState.profile && ['exercises', 'workouts', 'executions', 'foods', 'meals', 'weights'].every(key => Array.isArray(savedState[key]))) state = { ...fresh(), ...savedState, profile: { ...fresh().profile, ...(savedState.profile || {}) } }; if (corrigirExerciciosDaBiblioteca(state)) ForjaStorage.writeJSON(KEY, state); return state; };
 const save = () => { if (ForjaStorage.writeJSON(KEY, state)) return true; toast('Não foi possível salvar. Verifique o espaço e as permissões do navegador.'); return false }, notify = () => { render(); toast('Registro salvo. Seu acompanhamento foi atualizado.'); };
 function toast(t) { const element = $('#toast'); element.textContent = t; element.dataset.type = /não foi possível|não permitiu|falha/i.test(t) ? 'error' : 'success'; element.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => element.classList.remove('show'), 4000) }
 function dates(n = 7) { return Array.from({ length: n }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - n + 1 + i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }) }
@@ -557,14 +557,24 @@ const SCALABLE_GROUPS = ['carboidrato', 'proteina', 'leguminosa'];
 function alimentosDisponiveis(usuario) {
   const disponiveis = filtroAlimentos(usuario);
   const porNome = new Map(disponiveis.map(food => [normalizeName(food.nome), food]));
-  const gosta = new Set(toList(usuario.gosta).map(normalizeName));
-  return { porNome, gosta };
+  const termosGosta = toList(usuario.gosta).map(normalizeName).filter(Boolean);
+  // "frango" combina com "Frango grelhado"; "arroz" combina com os dois tipos de arroz.
+  const ehPreferido = food => termosGosta.some(termo => combinaNome(food.nome, termo));
+  return { porNome, termosGosta, ehPreferido };
+}
+function combinaNome(nomeAlimento, termo) {
+  const nome = normalizeName(nomeAlimento);
+  const busca = normalizeName(termo);
+  if (busca.length < 3) return nome === busca;
+  if (nome === busca || nome.includes(busca) || busca.includes(nome)) return true;
+  const singular = palavra => palavra.replace(/(oes|aes)$/, 'ao').replace(/s$/, '');
+  return singular(nome).includes(singular(busca)) || singular(busca).includes(singular(nome));
 }
 function candidatosDoPapel(papel, contexto) {
   const nomes = MEAL_ROLES[papel] || [papel];
   const lista = nomes.map(nome => contexto.porNome.get(normalizeName(nome))).filter(Boolean);
   // Alimentos marcados como "gosto" aparecem com mais frequência, sem eliminar a variedade.
-  return [...lista.filter(food => contexto.gosta.has(normalizeName(food.nome))), ...lista];
+  return [...lista.filter(food => contexto.ehPreferido?.(food)), ...lista];
 }
 function escolherDoPapel(papel, contexto, indice, usados, permitirRepeticao = true) {
   const candidatos = candidatosDoPapel(papel, contexto);
@@ -670,6 +680,44 @@ function montagemPorRefeicao(usuario, tipoRefeicao, diaTipo, dia, contexto = { .
   if (diaTipo === 'Treino' && (tipoRefeicao === 'Lanche da tarde' || tipoRefeicao === 'Lanche')) nota += ' Em dia de treino, pode ser feito 1 a 2 horas antes da atividade.';
   return { alimentos: resultado.alimentos, observacao: nota || 'Sugestão equilibrada.' };
 }
+// Garante que cada alimento marcado como "gosto" apareça pelo menos 3 vezes na semana,
+// sempre numa refeição em que ele faz sentido. Quando não dá, explica o motivo.
+function garantirPreferidos(plano, usuario, disponiveis) {
+  const avisos = [];
+  const META_SEMANAL = 3;
+  const termos = toList(usuario.gosta);
+  const slotsAceitos = slot => (slot === 'ceia' ? ['lanche', 'cafe'] : [slot]);
+  termos.forEach((termo) => {
+    const permitidos = [...disponiveis.porNome.values()].filter(food => combinaNome(food.nome, termo));
+    if (!permitidos.length) {
+      const naBase = FOOD_LIBRARY.some(food => combinaNome(food.nome, termo));
+      avisos.push(naBase
+        ? '"' + termo + '" ficou fora do cardápio por causa de uma alergia, intolerância, restrição ou aversão informada no perfil.'
+        : '"' + termo + '" ainda não faz parte da base de alimentos do cardápio. Você pode registrá-lo nas refeições pela tabela TACO.');
+      return;
+    }
+    const nomes = new Set(permitidos.map(food => normalizeName(food.nome)));
+    const contar = () => plano.reduce((total, dia) => total + dia.refeicoes.reduce((soma, refeicao) => soma + refeicao.alimentos.filter(item => nomes.has(normalizeName(item.nome))).length, 0), 0);
+    let vezes = contar();
+    for (let passo = 0; passo < plano.length * 2 && vezes < META_SEMANAL; passo++) {
+      const dia = plano[(passo * 3) % plano.length];
+      if (dia.refeicoes.some(refeicao => refeicao.alimentos.some(item => nomes.has(normalizeName(item.nome))))) continue;
+      const food = permitidos[passo % permitidos.length];
+      const refeicao = dia.refeicoes.find(item => food.refeicoesIndicadas.includes('todos') || food.refeicoesIndicadas.some(slot => slotsAceitos(MEAL_SLOT[item.nome]).includes(slot)));
+      if (!refeicao) break;
+      const novo = { nome: food.nome, categoria: food.categoria, substituicoes: [] };
+      const indice = refeicao.alimentos.findIndex(item => item.categoria === food.categoria);
+      if (indice >= 0) {
+        novo.substituicoes = [refeicao.alimentos[indice].nome];
+        refeicao.alimentos[indice] = novo;
+      } else if (refeicao.alimentos.length < 6) {
+        refeicao.alimentos.push(novo);
+      } else continue;
+      vezes = contar();
+    }
+  });
+  return avisos;
+}
 function ajustarPorcoes(plano, metaCalorias) {
   return plano.map(dia => {
     const base = dia.refeicoes.reduce((total, refeicao) => total + refeicao.alimentos.reduce((soma, item) => soma + getMealFoodSnapshot(item.nome).calories, 0), 0);
@@ -757,12 +805,15 @@ function gerarPlanoAlimentar(usuario, treino = null) {
     return { dia, tipo, refeicoes };
   });
 
+  const avisosPreferencias = garantirPreferidos(plano, user, disponiveis);
   const variação = ajustarPorcoes(plano, Number(user.calories) || 0);
   const validacao = validarPlanoAlimentar(variação, user);
   const observacoes = [
     'Este plano apresenta sugestões de organização alimentar e não substitui acompanhamento profissional.',
     'Priorize hidratação ao longo do dia e ajuste a ingestão conforme sede, atividade física, clima e orientação profissional.'
   ];
+
+  observacoes.push(...avisosPreferencias);
 
   if (user.athlete && user.athletePhase === 'pré-competição') {
     observacoes.push('⚠️ Estratégias específicas de preparação para competição devem ser acompanhadas por nutricionista e equipe profissional.');
@@ -909,6 +960,7 @@ let modalAction = ''; function openModal(action) {
       html = selectField('exerciseName', 'Nome do exercício', exerciseOptions)
         + '<div id="custom-exercise-name" hidden>' + field('customExerciseName', 'Digite o nome do exercício', 'text', '', 'maxlength="80" disabled') + '</div>'
         + selectField('exerciseGroup', 'Grupo muscular', groupOptions)
+        + '<p class="help" id="exercise-group-hint" hidden>Este exercício já vem com o músculo que ele trabalha. Para outro músculo, escolha um exercício desse grupo ou use “Outros”.</p>'
         + '<div id="custom-exercise-group" hidden>' + field('customExerciseGroup', 'Digite o grupo muscular', 'text', '', 'maxlength="60" disabled') + '</div>'
         + selectField('type', 'Tipo', '<option value="strength">Força</option><option value="cardio">Cardio</option>');
     }
@@ -920,6 +972,34 @@ let modalAction = ''; function openModal(action) {
     $('#modal-title').textContent = name; $('#modal-form').innerHTML = html + '<p class="error" id="form-error" role="alert"></p><button class="button" type="submit">Salvar registro</button>'; $('#modal').showModal(); if (action === 'food') { $('#f-name').addEventListener('input', event => { const meta = Object.entries(FOOD_MACRO_DB).find(([nome]) => normalizeName(nome) === normalizeName(event.target.value))?.[1]; if (!meta) return; $('#f-calories').value = meta.kcal; $('#f-protein').value = meta.protein; $('#f-carbs').value = meta.carbs; $('#f-fat').value = meta.fat }) } if (action === 'execution') { const change = () => { const ex = state.exercises.find(x => x.id === $('#f-exerciseId').value); $('#execution-fields').innerHTML = '<div class="form-grid">' + (ex.type === 'strength' ? field('sets', 'Séries', 'number', 3, 'min="1" step="1"') + field('reps', 'Repetições', 'number', 10, 'min="1" step="1"') + field('load', 'Carga (kg)', 'number', '', positive) : field('distance', 'Distância (km)', 'number', '', positive)) + field('minutes', 'Duração do exercício (min)', 'number', '', positive) + '</div>' }; $('#f-exerciseId').onchange = change; change() }
 }
 $('#modal-form').onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target), id = uid(); try { if (modalAction === 'exercise') { const name = String(fd.get('name')).trim(), group = String(fd.get('group')).trim(); if (!name || !group) throw Error('Preencha o nome e o grupo muscular.'); state.exercises.push({ id, name, group, type: fd.get('type') }) } if (modalAction === 'workout') { const ids = fd.getAll('exercises'), name = String(fd.get('name')).trim(); if (!name || !ids.length) throw Error('Dê um nome ao treino e selecione pelo menos um exercício.'); state.workouts.push({ id, name, exerciseIds: ids }) } if (modalAction === 'execution') { const ex = state.exercises.find(x => x.id === fd.get('exerciseId')); if (!ex) throw Error('Selecione um exercício válido.'); const x = { id, exerciseId: ex.id, name: ex.name, type: ex.type, date: readDate(fd), minutes: readNum(fd, 'minutes'), created: Date.now() }; if (ex.type === 'strength') { x.sets = readNum(fd, 'sets'); x.reps = readNum(fd, 'reps'); x.load = readNum(fd, 'load'); if (!Number.isInteger(x.sets) || !Number.isInteger(x.reps)) throw Error('Séries e repetições precisam ser inteiras.') } else x.distance = readNum(fd, 'distance'); state.executions.push(x) } if (modalAction === 'food') { const name = String(fd.get('name')).trim(); if (!name) throw Error('Informe o nome do alimento.'); state.foods.push({ id, name, calories: readNum(fd, 'calories'), protein: readNum(fd, 'protein', true), carbs: readNum(fd, 'carbs', true), fat: readNum(fd, 'fat', true) }) } if (modalAction === 'meal') { const f = state.foods.find(x => x.id === fd.get('foodId')); if (!f) throw Error('Selecione um alimento válido.'); state.meals.push({ id, foodId: f.id, snapshot: { ...f }, meal: String(fd.get('meal')), quantity: readNum(fd, 'quantity'), date: readDate(fd) }) } if (modalAction === 'weight') { const w = { id, weight: readNum(fd, 'weight'), date: readDate(fd) }; const i = state.weights.findIndex(x => x.date === w.date); if (i >= 0) state.weights[i] = w; else state.weights.push(w) } if (save()) { $('#modal').close(); notify() } } catch (err) { $('#form-error').textContent = err.message } };
+// Exercícios da biblioteca têm músculo e tipo fixos: elevação lateral é sempre ombro, por exemplo.
+function exercicioDaBiblioteca(nome) {
+  const key = normalizeName(nome);
+  return EXERCISE_LIBRARY.find(exercise => normalizeName(exercise.nome) === key) || null;
+}
+function grupoDaBiblioteca(exercise) {
+  return EXERCISE_GROUPS.find(([value]) => value === exercise.grupo)?.[1] || exercise.grupo;
+}
+function tipoDaBiblioteca(exercise) {
+  return exercise.grupo === 'cardio' ? 'cardio' : 'strength';
+}
+// Corrige exercícios salvos antes dessa regra (ex.: elevação lateral cadastrada como glúteo).
+function corrigirExerciciosDaBiblioteca(target) {
+  let changed = false;
+  (target?.exercises || []).forEach(exercise => {
+    const library = exercicioDaBiblioteca(exercise.name);
+    if (!library) return;
+    const group = grupoDaBiblioteca(library);
+    const type = tipoDaBiblioteca(library);
+    if (exercise.group !== group || exercise.type !== type) {
+      exercise.group = group;
+      exercise.type = type;
+      changed = true;
+    }
+  });
+  return changed;
+}
+
 function saveSelectedExercise(event) {
   if (event.target.id !== 'modal-form' || modalAction !== 'exercise') return;
 
@@ -935,12 +1015,16 @@ function saveSelectedExercise(event) {
     ? String(formData.get('customExerciseGroup') || '').trim()
     : EXERCISE_GROUPS.find(([value]) => value === selectedGroup)?.[1];
 
-  if (!name || !group) {
+  const library = exercicioDaBiblioteca(name);
+  const finalGroup = library ? grupoDaBiblioteca(library) : group;
+  const finalType = library ? tipoDaBiblioteca(library) : String(formData.get('type') || 'strength');
+
+  if (!name || !finalGroup) {
     $('#form-error').textContent = 'Selecione um exercício e um grupo ou informe os nomes em “Outros”.';
     return;
   }
 
-  const duplicate = state.exercises.some(exercise => normalizeName(exercise.name) === normalizeName(name) && normalizeName(exercise.group) === normalizeName(group));
+  const duplicate = state.exercises.some(exercise => normalizeName(exercise.name) === normalizeName(name) && normalizeName(exercise.group) === normalizeName(finalGroup));
   if (duplicate) {
     $('#form-error').textContent = 'Esse exercício já está na sua biblioteca com o mesmo grupo muscular.';
     return;
@@ -949,8 +1033,8 @@ function saveSelectedExercise(event) {
   state.exercises.push({
     id: uid(),
     name,
-    group,
-    type: String(formData.get('type') || 'strength'),
+    group: finalGroup,
+    type: finalType,
   });
 
   if (save()) {
