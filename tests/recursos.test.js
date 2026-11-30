@@ -17,7 +17,7 @@ test('tabela TACO tem centenas de alimentos com valores válidos por 100 g', () 
 })
 
 test('todo exercício da biblioteca tem demonstração animada', () => {
-  const ctx = loadScripts(['storage.js', 'app.js', 'js/animacoes.js'])
+  const ctx = loadScripts(['storage.js', 'app.js', 'js/hooks.js', 'js/animacoes.js'])
   const names = ctx.run('EXERCISE_LIBRARY.map((exercise) => exercise.nome)')
   const missing = names.filter((name) => !ctx.ForjaAnimacoes.patternFor(name))
   assert.equal(missing.length, 0, 'Sem animação: ' + missing.join(', '))
@@ -46,4 +46,11 @@ test('conquistas são liberadas conforme os registros', () => {
   const after = ctx.ForjaHabitos.achievements().filter((item) => item[3]).length
   assert.equal(before, 0)
   assert.equal(after, 1)
+})
+
+test('todo exercício tem link de vídeo de execução', () => {
+  const ctx = loadScripts(['storage.js', 'app.js', 'js/hooks.js', 'js/animacoes.js'])
+  const link = ctx.ForjaAnimacoes.videoLink('Elevação lateral')
+  assert.match(link, /youtube\.com\/results\?search_query=Eleva/)
+  assert.match(link, /target="_blank"/)
 })
